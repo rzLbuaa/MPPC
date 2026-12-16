@@ -37,22 +37,4 @@ The self-check constructs disposable symbols in memory. It runs one local counte
 | How are the conditions paired? | [workflow.py](clinical_ai/workflow.py) | Original or structured input, with or without retrieved evidence, local callback and manual fallback |
 | How are endpoints computed? | [metrics.py](clinical_ai/metrics.py) and [bounds.py](clinical_ai/bounds.py) | Label-weighted exact matching, participant bounds, paired contrasts, discrimination and calibration |
 | How are aggregate tables checked? | [supplement.py](clinical_ai/supplement.py) | Optional local reader for the English and Chinese v52 layouts |
-| How are figures created? | [plots.py](clinical_ai/plots.py) | In-memory charts from caller-supplied arrays |
 
-## Check a separately obtained supplement
-
-The optional reader accepts a local, authorised copy of the v52 Word supplement. Keep that document outside the checkout. The environment variable below denotes its absolute path.
-
-```sh
-python -m clinical_ai supplement "$SUPPLEMENT_DOCX"
-```
-
-By default the command validates the layout and computes summaries without displaying numerical results. The explicit `--show-summary` flag sends aggregate JSON to standard output. Use that option only in a private session with appropriate permission. The included CI workflow never reads an external document.
-
-The [table reader](docs/supplement.md) uses S15, S16, S19, S83, S86 and S88. It computes site-level comparisons, paired outcomes and binned scores. The two contribution groups use the printed group rates. A different table layout can be analysed through the [array API](docs/metrics.md).
-
-## Interpret the scope
-
-The study separates evidence relevance, diagnostic set agreement and the probability of an abnormal finding. The ranker scores the relevance of evidence. Diagnostic predictions must come from a separately supplied local generator. Statistical functions consume caller-supplied reference labels, predictions or aggregate counts.
-
-The [implementation notes](docs/methods.md) distinguish manuscript specifications from choices made for this reconstruction. [Local ranker training](docs/ranking.md), [federation](docs/compute.md), [review](docs/review.md), [participant bounds](docs/bounds.md) and [plotting](docs/plotting.md) have separate API guides. The original system’s privacy properties and clinical performance cannot be established from this repository alone.
