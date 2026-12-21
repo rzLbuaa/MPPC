@@ -8,8 +8,6 @@ This repository implements the paper’s methods for matching sparse observation
 
 The reference was reconstructed from the manuscript and supplementary methods. The original hospital software, protected runtime, clinical records, trained parameters and experiment outputs are outside this release. The offline checks establish software behaviour only. This package is for methods research and has no clinical deployment interface.
 
-> **Motif and DeTensor require prior access approval.** Request access to both through [DeTensor compute-core](https://gitlab.distribute-compute.cn/detensor/compute-core). Access to this repository does not grant access to either component. The local checks require neither. The restricted interface raises an error without an authorised adapter.
-
 ## Run the code
 
 From the directory containing `pyproject.toml`, use Python 3.10 or later in an isolated environment.
