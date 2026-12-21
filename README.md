@@ -1,8 +1,8 @@
 # Decentralized clinical decision support
 
-**Research code for _Decentralized AI for privacy-preserving and traceable clinical decision support across 39 hospitals_**
+**Research code for _Decentralised Privacy-Preserving Expertise Sharing for Diagnosing Fetal Congenital Heart Disease: Real-World Validation Across 39 Hospitals_**
 
-[中文说明](README.zh-CN.md) · [Code availability](CODE_AVAILABILITY.md) · [Restricted components](docs/compute.md) · [Data handling](SECURITY.md)
+ · [Code availability](CODE_AVAILABILITY.md) · [Restricted components](docs/compute.md) · [Data handling](SECURITY.md)
 
 This repository implements the paper’s methods for matching sparse observations to authorised evidence, tracing the returned claims and evaluating paired decisions across sites. It includes a runnable **local reference implementation**, an aggregate analysis library and optional plotting functions.
 
