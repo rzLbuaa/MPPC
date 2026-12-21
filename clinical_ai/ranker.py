@@ -1,6 +1,6 @@
-"""NumPy implementation of the evidence-ranking objectives in Supplementary Note 2.
+"""NumPy implementation of the local evidence-ranking objectives.
 
-The encoder and layer sizes follow the manuscript. The feature concatenation,
+The layer sizes, feature concatenation,
 two-logit relevance head, individual auxiliary losses and their allocation are
 reconstruction choices. They do not identify the original implementation.
 Only locally prepared, permitted features should reach this module. There is
@@ -82,10 +82,15 @@ class Counterfactual:
             raise ValueError("Compare candidates under the same query")
         if not np.array_equal(a.z, c.z) or not np.array_equal(b.z, d.z):
             raise ValueError("Keep both candidates fixed across queries")
+        for first, second in ((a, b), (c, d)):
+            same = ((first.z == second.z).all(1)
+                    & (first.relations == second.relations).all(1))
+            if same.any():
+                raise ValueError("Candidate inputs are indistinguishable")
         identical = ((a.q == c.q).all(1) & (a.relations == c.relations).all(1)
                      & (b.relations == d.relations).all(1))
-        if np.any(identical & (actions == "reverse")):
-            raise ValueError("A reversal requires a change in model inputs")
+        if np.any(identical & (actions != "retain")):
+            raise ValueError("Reversing or reducing a margin requires a change in model inputs")
         object.__setattr__(self, "action", actions)
 
 

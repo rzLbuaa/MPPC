@@ -18,9 +18,9 @@ from .observations import State, View, encode, relation_features, token
 
 @dataclass(frozen=True)
 class Access:
-    institution: str
-    recipient: str
-    purpose: str
+    institution: str = field(repr=False)
+    recipient: str = field(repr=False)
+    purpose: str = field(repr=False)
 
     def __post_init__(self) -> None:
         for value in (self.institution, self.recipient, self.purpose):
@@ -30,11 +30,11 @@ class Access:
 @dataclass(frozen=True)
 class Evidence:
     """One original, locally retained fragment with a globally unique opaque handle."""
-    handle: str
+    handle: str = field(repr=False)
     revision: str
     exam: str = field(repr=False)
     subject: str = field(repr=False)
-    hypothesis: str
+    hypothesis: str = field(repr=False)
     observations: View = field(repr=False)
     original: bool = True
 
@@ -56,7 +56,7 @@ class Grant:
     """
     access: Access
     version: Version
-    handle: str
+    handle: str = field(repr=False)
     revision: str
     expires: datetime
     match: bool = False
@@ -78,6 +78,19 @@ class Grant:
         if isinstance(self.fields, str):
             raise TypeError("Use a set of allowed finding keys")
         object.__setattr__(self, "fields", frozenset(token(k) for k in self.fields))
+
+
+def _project(view: View, grant: Grant) -> View:
+    """Apply the same field scope on initial delivery and on revalidation."""
+    local = view.subset(grant.fields)
+    public = []
+    for item in local.findings:
+        value = item.measurement if grant.measurements else None
+        # Raw strings stay at the source even if numerical disclosure is allowed.
+        public.append(replace(item,
+                              measurement=replace(value, raw="") if value else None,
+                              span=item.span if grant.locations else None))
+    return View(tuple(public), local.documented_relations() if grant.relations else ())
 
 
 class Policy:
@@ -121,17 +134,19 @@ class Policy:
         rule = active.get(fragment.handle)
         return bool(rule and fragment.version == version and rule.revision == fragment.revision
                     and fragment._access == access and fragment._generation == generation
-                    and fragment._issuer is self._issuer)
+                    and fragment._issuer is self._issuer
+                    and isinstance(fragment.visible, View) and fragment.visible.documented()
+                    and fragment.visible == _project(fragment.visible, rule))
 
 
 
 @dataclass(frozen=True)
 class Fragment:
     """A projected response. Neither the local exam identifier nor raw text is present."""
-    handle: str
+    handle: str = field(repr=False)
     revision: str
     version: Version
-    visible: View
+    visible: View = field(repr=False)
     relevance: float
     roles: tuple[float, float, float]
     _generation: int = field(repr=False, compare=False)
@@ -161,15 +176,7 @@ class Shard:
             grant = active.get(source.handle)
             if grant is None or grant.revision != source.revision or not grant.fields:
                 continue
-            local = source.observations.subset(grant.fields)
-            public = []
-            for item in local.findings:
-                value = item.measurement if grant.measurements else None
-                # Raw strings stay at the source even when numerical disclosure is allowed.
-                public.append(replace(item,
-                                      measurement=replace(value, raw="") if value else None,
-                                      span=item.span if grant.locations else None))
-            projection = View(tuple(public), local.relations if grant.relations else ())
+            projection = _project(source.observations, grant)
             if projection.documented():
                 yield source, projection
 
@@ -209,8 +216,14 @@ class EvidenceGraph:
         return total
 
     def retrieve(self, query: View, hypothesis: str, access: Access, policy: Policy,
-                 scorer: Scorer, *, threshold: float) -> tuple[Fragment, ...]:
-        """Discover up to five projected candidates, then release at most two."""
+                 scorer: Scorer, *, threshold: float, candidate_limit: int = 5) -> tuple[Fragment, ...]:
+        """Shortlist locally projected candidates, then release at most two.
+
+        Five preserves the original sandbox default. Set 20 for the illustrative
+        selection funnel. The separate top-five evaluation never expands release.
+        """
+        if type(candidate_limit) is not int or candidate_limit <= 0:
+            raise ValueError("Candidate limit must be a positive integer")
         token(hypothesis)
         if not 0 <= threshold <= 1:
             raise ValueError("Set a release threshold in [0, 1]")
@@ -229,7 +242,7 @@ class EvidenceGraph:
                 norm = np.linalg.norm(q) * np.linalg.norm(z)
                 similarity = float(q @ z / norm) if norm else 0.
                 candidates.append((similarity, source.handle, source.revision, visible, z, rel))
-        top = sorted(candidates, key=lambda c: (-c[0], c[1]))[:5]
+        top = sorted(candidates, key=lambda c: (-c[0], c[1]))[:candidate_limit]
         if not top:
             return ()
         scores, probs = scorer.predict(np.stack([q] * len(top)),

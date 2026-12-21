@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from hashlib import blake2b
 import math
+from numbers import Real
 from typing import Callable, Iterable, Mapping
 
 import numpy as np
@@ -32,6 +33,10 @@ class UnitSource(str, Enum):
     UNKNOWN = "unresolved"
 
 
+def _finite(value) -> bool:
+    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+
+
 @dataclass(frozen=True)
 class Measurement:
     """Source representation stays local. Candidate values use the canonical unit."""
@@ -44,8 +49,8 @@ class Measurement:
         token(self.quantity)
         if not isinstance(self.source, UnitSource) or not isinstance(self.candidates, tuple):
             raise ValueError("Malformed measurement")
-        if any(not math.isfinite(x) for x in self.candidates):
-            raise ValueError("Non-finite value")
+        if any(not _finite(x) for x in self.candidates):
+            raise ValueError("Expected a finite numeric measurement")
         if (len(self.candidates) == 1) == (self.source == UnitSource.UNKNOWN):
             raise ValueError("Inconsistent unit provenance")
 
@@ -63,9 +68,9 @@ def normalise(raw: str, quantity: str, value: float, unit: str | None,
               factors: Mapping[str, float], bounds: tuple[float, float]) -> Measurement:
     """Factors and admissible ranges must be supplied for this quantity and context."""
     lo, hi = bounds
-    if not all(map(math.isfinite, (value, lo, hi))) or lo > hi:
+    if not all(map(_finite, (value, lo, hi))) or lo > hi:
         raise ValueError("Invalid measurement or interval")
-    if not factors or any(not token(k) or not math.isfinite(f) or f <= 0
+    if not factors or any(not token(k) or not _finite(f) or f <= 0
                           for k, f in factors.items()):
         raise ValueError("Invalid conversion factors")
     if unit is not None and unit not in factors:
@@ -88,6 +93,11 @@ class Finding:
     time: str = "index"
     measurement: Measurement | None = field(default=None, repr=False)
     span: tuple[int, int] | None = None
+
+    @property
+    def identity(self) -> tuple[str, str, str, str]:
+        """Polarity is comparable only for the same finding in the same context."""
+        return self.subject, self.time, self.anatomy, self.key
 
     def __post_init__(self) -> None:
         for x in (self.key, self.anatomy, self.subject, self.time):
@@ -136,12 +146,19 @@ class View:
         object.__setattr__(self, "relations", edges)
 
     def subset(self, keys: Iterable[str]) -> View:
-        keep = frozenset(keys)
+        if isinstance(keys, str):
+            raise ValueError("Supply a collection of finding keys")
+        keep = frozenset(token(k) for k in keys)
         return View(tuple(x for x in self.findings if x.key in keep),
                     tuple(r for r in self.relations if {r.left, r.right} <= keep))
 
     def documented(self) -> dict[str, Finding]:
         return {x.key: x for x in self.findings if x.state != State.MISSING}
+
+    def documented_relations(self) -> tuple[Relation, ...]:
+        """Exclude any relationship whose endpoint is undocumented."""
+        keys = self.documented()
+        return tuple(r for r in self.relations if r.left in keys and r.right in keys)
 
 
 def annotate(text: str, vocabulary: Mapping[str, Finding],
@@ -187,7 +204,7 @@ def encode(view: View) -> np.ndarray:
         out[vocab.index(item.state)] += 1
         if item.state is State.MISSING:
             continue
-        base = (item.subject, item.time, item.anatomy, item.key)
+        base = item.identity
         _hash_into(semantic, "anatomy", item.anatomy)
         _hash_into(semantic, "fact", *base, item.state.value)
         if item.measurement:
@@ -196,10 +213,8 @@ def encode(view: View) -> np.ndarray:
             if m.value is not None:
                 _hash_into(semantic, "measurement", *base, m.quantity,
                            weight=math.tanh(math.asinh(m.value)))
-    keys = view.documented().keys()
-    for r in view.relations:
-        if r.left in keys and r.right in keys:
-            _hash_into(semantic, "edge", r.left, r.kind, r.right)
+    for r in view.documented_relations():
+        _hash_into(semantic, "edge", r.left, r.kind, r.right)
     return out / max(1, len(view.findings))
 
 
@@ -207,25 +222,32 @@ def relation_features(query: View, evidence: View, hypothesis: str) -> np.ndarra
     """Ten compatibility features, 25 state interactions and 15 hypothesis features."""
     a, b = query.documented(), evidence.documented()
     common = sorted(a.keys() & b.keys())
+    matched = {k for k in common if a[k].identity == b[k].identity}
+    left_states = {f.identity: f.state for f in a.values()}
+    right_states = {f.identity: f.state for f in b.values()}
+    union = sorted(left_states.keys() | right_states.keys())
     den = max(len(common), 1)
     x = np.zeros(50)
-    x[0] = len(common) / max(len(a.keys() | b.keys()), 1)
-    x[1] = len(common) / max(len(b), 1)
-    x[2] = len(b.keys() - a.keys()) / max(len(b), 1)
-    x[3] = len(set(query.relations) & set(evidence.relations)) / max(len(evidence.relations), 1)
+    x[0] = len(matched) / max(len(union), 1)
+    x[1] = len(matched) / max(len(b), 1)
+    x[2] = (len(b) - len(matched)) / max(len(b), 1)
+    edges = evidence.documented_relations()
+    shared = set(query.documented_relations()).intersection(edges)
+    x[3] = sum(r.left in matched and r.right in matched for r in shared) / max(len(edges), 1)
     for key in common:
         u, v = a[key], b[key]
         x[4] += (u.subject == v.subject) / den
         x[5] += (u.time == v.time) / den
         x[6] += (u.anatomy == v.anatomy) / den
+        if key not in matched:
+            continue
         x[7] += (u.state == v.state) / den
         x[8] += ({u.state, v.state} == {State.PRESENT, State.ABSENT}) / den
         x[9] += (State.LIMITED in (u.state, v.state)) / den
     states = list(State)
-    union = sorted(a.keys() | b.keys())
     for key in union:
-        left = a[key].state if key in a else State.MISSING
-        right = b[key].state if key in b else State.MISSING
+        left = left_states.get(key, State.MISSING)
+        right = right_states.get(key, State.MISSING)
         x[10 + 5 * states.index(left) + states.index(right)] += 1 / len(union)
     _hash_into(x[35:], "hypothesis", token(hypothesis))
     return x

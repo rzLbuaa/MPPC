@@ -1,4 +1,4 @@
-"""Sharp integer bounds from per-site label totals, following Supplementary Note 4."""
+"""Sharp integer bounds from legacy per-site label totals."""
 
 from __future__ import annotations
 

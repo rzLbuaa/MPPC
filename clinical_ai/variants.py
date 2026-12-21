@@ -8,7 +8,7 @@ from typing import Iterable
 
 import numpy as np
 
-from .observations import Finding, State, View, encode, relation_features, token
+from .observations import Finding, Relation, State, View, encode, relation_features, token
 from .ranker import Counterfactual, Inputs
 
 
@@ -68,26 +68,71 @@ def mask(original: Variant, keys: Iterable[str]) -> Variant:
     return Variant(original.source, View(findings, relations), "masked")
 
 
-def counterfactual(original: Variant, replacement: Finding, *, action: str,
-                   approved: bool = False) -> Variant:
-    """Apply exactly one caller-approved intervention in a fixed examination."""
+def mask_measurements(original: Variant, keys: Iterable[str]) -> Variant:
+    """Remove selected measurements and their spans, retaining qualitative findings."""
+    if original.kind != "original" or isinstance(keys, str):
+        raise ValueError("Supply an original and a collection of keys")
+    hidden = frozenset(keys)
+    measured = {f.key for f in original.view.findings if f.measurement is not None}
+    if not hidden or not hidden <= measured:
+        raise ValueError("Select one or more measured findings")
+    items = tuple(replace(f, measurement=None, span=None) if f.key in hidden else f
+                  for f in original.view.findings)
+    return Variant(original.source, View(items, original.view.relations), "masked")
+
+
+def _check_original(original: Variant, approved: bool) -> None:
     if approved is not True:
         raise PermissionError("An explicit rule or expert decision is required")
     if original.kind != "original":
         raise ValueError("Derive interventions directly from the original")
-    previous = original.view.documented().get(replacement.key)
-    if previous is None or replacement.state is State.MISSING:
-        raise ValueError("Choose a documented finding or use mask for an omission")
-    if (previous.subject, previous.time) != (replacement.subject, replacement.time):
-        raise ValueError("Keep subject and examination fixed")
-    # A synthetic assertion cannot cite a source span.
-    new = replace(replacement, span=None)
-    findings = tuple(new if f.key == new.key else f for f in original.view.findings)
-    modified = View(findings, original.view.relations)
-    if replace(previous, span=None) == new:
-        raise ValueError("No semantic intervention")
-    if action == "reverse" and np.array_equal(encode(modified), encode(original.view)):
+
+
+def _check_edit(before: View, after: View) -> None:
+    """Validate a single finding or relation edit, including manually assembled views."""
+    if before.relations != after.relations:
+        removed = set(before.relations) - set(after.relations)
+        added = set(after.relations) - set(before.relations)
+        if (before.findings != after.findings or len(removed) != 1 or len(added) != 1
+                or not removed <= set(before.documented_relations())
+                or not added <= set(after.documented_relations())):
+            raise ValueError("Replace exactly one documented relationship")
+    else:
+        changes = [(u, v) for u, v in zip(before.findings, after.findings) if u != v]
+        if len(before.findings) != len(after.findings) or len(changes) != 1:
+            raise ValueError("Replace exactly one finding")
+        old, new = changes[0]
+        if (old.key, old.subject, old.time) != (new.key, new.subject, new.time):
+            raise ValueError("Keep finding key, subject and examination fixed")
+        if State.MISSING in (old.state, new.state) or new.span is not None:
+            raise ValueError("A synthetic finding must be documented and cannot cite a source span")
+        if old.measurement is not None and new.measurement is None:
+            raise ValueError("Use masking for a measurement omission")
+        if sum((old.anatomy != new.anatomy, old.state != new.state,
+                old.measurement != new.measurement)) > 1:
+            raise ValueError("Change only one of anatomy, assertion state or measurement")
+    if np.array_equal(encode(before), encode(after)):
         raise ValueError("The intervention did not change encoded query features")
+
+
+def counterfactual(original: Variant, replacement: Finding, *, action: str,
+                   approved: bool = False) -> Variant:
+    """Apply exactly one caller-approved intervention in a fixed examination."""
+    _check_original(original, approved)
+    findings = tuple(replace(replacement, span=None) if f.key == replacement.key else f
+                     for f in original.view.findings)
+    modified = View(findings, original.view.relations)
+    _check_edit(original.view, modified)
+    return Variant(original.source, modified, "counterfactual", action)
+
+
+def change_relation(original: Variant, previous: Relation, replacement: Relation, *,
+                    action: str, approved: bool = False) -> Variant:
+    """Replace a single directed relationship, keeping all findings fixed."""
+    _check_original(original, approved)
+    edges = tuple(replacement if edge == previous else edge for edge in original.view.relations)
+    modified = View(original.view.findings, edges)
+    _check_edit(original.view, modified)
     return Variant(original.source, modified, "counterfactual", action)
 
 
@@ -106,20 +151,11 @@ def make_pair(original: Variant, changed: Variant, a: View, b: View, hypothesis:
             or original.source != changed.source):
         raise ValueError("Both queries must originate from the same case")
     before, after = original.view, changed.view
-    if (tuple(f.key for f in before.findings) != tuple(f.key for f in after.findings)
-            or before.relations != after.relations
-            or any((u.subject, u.time) != (v.subject, v.time)
-                   for u, v in zip(before.findings, after.findings))
-            or sum(u != v for u, v in zip(before.findings, after.findings)) != 1):
-        raise ValueError("Expected exactly one intervention on the same examination")
+    _check_edit(before, after)
 
     def inputs(query, candidate):
         return Inputs(encode(query)[None, :], encode(candidate)[None, :],
                       relation_features(query, candidate, hypothesis)[None, :])
 
     views = [inputs(q, e) for q in (before, after) for e in (a, b)]
-    for left, right in (views[:2], views[2:]):
-        if (np.array_equal(left.z, right.z)
-                and np.array_equal(left.relations, right.relations)):
-            raise ValueError("Candidate inputs are indistinguishable")
     return Counterfactual(*views, np.array([changed.action]))

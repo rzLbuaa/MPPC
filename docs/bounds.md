@@ -1,6 +1,6 @@
 # Participant-level bounds from aggregate label counts
 
-Use `clinical_ai.bounds` when only the per-site counts in Supplementary Note 4 are available. Each row represents a disjoint site for a single input condition. The caller supplies the maximum number of distinct positive labels permitted for one participant.
+This optional legacy analysis bounds participant counts from label totals. For observed endpoints use [participant metrics](participant.md). Each row represents a disjoint site for a single input condition. The caller supplies the maximum number of distinct positive labels permitted for one participant.
 
 ```python
 from clinical_ai.bounds import SiteCounts, exact_match_bounds, conservative_difference

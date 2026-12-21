@@ -108,6 +108,18 @@ class TestRanker(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ranker().fit(batch, margin=0)
 
+    def test_pair_validity_is_checked_per_row_after_batching(self):
+        pair = make_batch().pairs
+        a, b, c, d = pair.views
+        y = b.z.copy()
+        r = b.relations.copy()
+        y[1], r[1] = a.z[1], a.relations[1]
+        with self.assertRaisesRegex(ValueError, "indistinguishable"):
+            Counterfactual(a, Inputs(b.q, y, r), c, Inputs(d.q, y, d.relations), pair.action)
+        for action in ("reduce", "reverse"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "change"):
+                Counterfactual(a, b, a, b, np.full(len(a.q), action))
+
 
 if __name__ == "__main__":
     unittest.main()

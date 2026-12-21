@@ -2,13 +2,13 @@
 
 ## Access to Motif and DeTensor
 
-Use the [compute-core project](https://gitlab.distribute-compute.cn/detensor/compute-core) to request access to **Motif** and **DeTensor**. Both require separate authorisation beyond access to this repository. The public package includes neither component, MASCOT protocol code, credentials nor a configured client. Local tests run without these systems.
+The code in this repository runs without access to **Motif**, **DeTensor** or MASCOT. Access to these systems requires separate authorisation. The public distribution has no private client, deployment configuration or protocol implementation. See the [code availability statement](../CODE_AVAILABILITY.md).
 
 In the manuscript, Motif within DeTensor coordinates tasks, dependencies and result routing. MASCOT supplies authenticated preprocessing for selected arithmetic operations. An authorised deployment must supply its own protocol integration and execution environment.
 
 ## Local numerical reference
 
-The public Python implementation of the model update in equation (5) and Supplementary Note 3 runs in a single process. Every submitted update is visible to that process. Use disposable tensors for this calculation. It provides no privacy protection or network transport.
+The public Python implementation of the model update in equation (4) runs in a single process. Every submitted update is visible to that process. Use disposable tensors for this calculation. It provides no privacy protection or network transport.
 
 ```python
 from clinical_ai.federation import NodeUpdate, Version, aggregate_local

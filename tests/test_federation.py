@@ -96,6 +96,11 @@ class TestRestrictedBoundary(unittest.TestCase):
     def submit(self):
         return execute_restricted(self.task, adapter=self.adapter)
 
+    def test_opaque_references_are_omitted_from_repr(self):
+        for marker in ("origin", "input", "request", "sink", "handle"):
+            self.assertNotIn(marker, repr(self.task))
+            self.assertNotIn(marker, repr(self.receipt))
+
     def test_missing_or_denied_adapter(self):
         with self.assertRaises(PermissionError):
             execute_restricted(self.task)

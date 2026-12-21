@@ -4,7 +4,9 @@ from dataclasses import replace
 import unittest
 
 from clinical_ai.observations import Finding, Measurement, Relation, State, UnitSource, View
-from clinical_ai.variants import Variant, counterfactual, make_pair, mask, split_by_source
+from clinical_ai.variants import (
+    Variant, change_relation, counterfactual, make_pair, mask, mask_measurements, split_by_source,
+)
 
 
 class VariantTests(unittest.TestCase):
@@ -19,6 +21,8 @@ class VariantTests(unittest.TestCase):
         originals = [Variant(str(i), self.view) for i in range(7)]
         rows = originals + [mask(x, ["x"]) for x in originals]
         rows += [Variant(x.source, self.view, "paraphrase") for x in originals]
+        rows += [counterfactual(x, self.other, action="retain", approved=True)
+                 for x in originals]
 
         def source_sets(items):
             parts = split_by_source(items, development=2, test=1)
@@ -45,10 +49,49 @@ class VariantTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mask(original, ["unknown"])
 
+    def test_mask_measurements_preserves_qualitative_findings(self):
+        m = Measurement("opaque", "q", (1.0,), UnitSource.INFERRED)
+        original = Variant("key", View((replace(self.a, measurement=m), self.b),
+                                      self.view.relations))
+        changed = mask_measurements(original, ["x"])
+        self.assertEqual(changed.kind, "masked")
+        self.assertEqual(changed.source, original.source)
+        self.assertEqual(changed.view.documented()["x"], replace(self.a, span=None))
+        self.assertEqual(changed.view.relations, original.view.relations)
+        self.assertEqual(original.view.documented()["x"].measurement, m)
+        with self.assertRaises(ValueError):
+            mask_measurements(original, ["y"])
+
+    def test_relationship_intervention_preserves_endpoints_and_facts(self):
+        edge, = self.view.relations
+        new = replace(edge, kind="other")
+        with self.assertRaises(PermissionError):
+            change_relation(self.sample, edge, new, action="retain")
+        changed = change_relation(self.sample, edge, new, action="retain", approved=True)
+        self.assertEqual(changed.view.findings, self.view.findings)
+        self.assertEqual(changed.view.relations, (new,))
+        pair = make_pair(self.sample, changed, self.view, View((self.a,)), "h",
+                         authorised=True, reachable=True)
+        self.assertEqual(pair.original_a.relations[0, 3], 1.)
+        self.assertEqual(pair.modified_a.relations[0, 3], 0.)
+        hidden = View((self.a, replace(self.b, state=State.MISSING)), (edge,))
+        with self.assertRaises(ValueError):
+            change_relation(Variant("key", hidden), edge, new, action="retain", approved=True)
+
+    def test_handmade_variants_cannot_hide_omissions_or_cite_synthetic_spans(self):
+        for first in (replace(self.a, state=State.MISSING, span=None),
+                      self.other, replace(self.a, span=None)):
+            view = View((first, self.b), self.view.relations)
+            changed = Variant(self.sample.source, view, "counterfactual", "retain")
+            with self.subTest(first=first), self.assertRaises(ValueError):
+                make_pair(self.sample, changed, self.view, View((self.other,)), "h",
+                          authorised=True, reachable=True)
+
     def test_approval_subject_and_time(self):
         with self.assertRaises(PermissionError):
             counterfactual(self.sample, self.other, action="retain")
-        for invalid in (replace(self.other, time="other"), replace(self.other, subject="other")):
+        for invalid in (replace(self.other, time="other"), replace(self.other, subject="other"),
+                        replace(self.other, anatomy="other")):
             with self.assertRaises(ValueError):
                 counterfactual(self.sample, invalid, action="reverse", approved=True)
 

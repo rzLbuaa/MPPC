@@ -40,8 +40,8 @@ class Request:
 @dataclass(frozen=True)
 class Prediction:
     """A local generator can only cite retrieved fragments it actually received."""
-    labels: frozenset[str]
-    citations: frozenset[str] = frozenset()
+    labels: frozenset[str] = field(repr=False)
+    citations: frozenset[str] = field(default=frozenset(), repr=False)
 
     def __post_init__(self) -> None:
         for name in ("labels", "citations"):
@@ -66,7 +66,7 @@ class Outcome:
 def evaluate_inputs(original: str, view: View, hypothesis: str, graph: EvidenceGraph,
                     access: Access, policy: Policy, scorer: Scorer,
                     generate: Callable[[Request], Prediction | None], *,
-                    threshold: float, retries: int = 5) -> dict[str, Outcome]:
+                    threshold: float, retries: int = 5, candidate_limit: int = 5) -> dict[str, Outcome]:
     """Apply the C0–C3 design to one examination using a trusted local callback.
 
     C2 and C3 use the same normalised retrieval query. Input presentation
@@ -76,7 +76,8 @@ def evaluate_inputs(original: str, view: View, hypothesis: str, graph: EvidenceG
         raise ValueError("Missing original description")
     if type(retries) is not int or not 0 <= retries <= 5:
         raise ValueError("Set zero to five retries")
-    items = graph.retrieve(view, hypothesis, access, policy, scorer, threshold=threshold)
+    items = graph.retrieve(view, hypothesis, access, policy, scorer, threshold=threshold,
+                           candidate_limit=candidate_limit)
 
     def check(items):
         if not all(policy.allows(access, graph.version, f) for f in items):

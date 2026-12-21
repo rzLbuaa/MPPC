@@ -3,8 +3,8 @@
 The optional `clinical_ai.plots` module requires Matplotlib 3.6 or newer.
 Each function returns a Matplotlib `Figure` in memory. The caller controls
 display and export. There are no bundled tables or precomputed panels.
-These helpers illustrate selected analyses from the manuscript. Rebuilding
-the published figures requires separately authorised inputs.
+These are generic plot helpers. Binned score plots are optional legacy examples.
+The manuscript figures require separately authorised inputs.
 
 ```python
 from clinical_ai.plots import (

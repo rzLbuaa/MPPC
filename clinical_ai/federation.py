@@ -7,7 +7,7 @@ backend. Nothing in this module implements secure multiparty computation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Integral
 from typing import Iterable, Mapping, Protocol
 
@@ -44,7 +44,7 @@ class NodeUpdate:
     node: str
     version: Version
     weight: int
-    delta: State
+    delta: State = field(repr=False)
 
     def __post_init__(self) -> None:
         _name(self.node)
@@ -153,12 +153,12 @@ def aggregate_local(
 class RestrictedTask:
     """Local contract for one restricted job, containing no raw tensors."""
 
-    request_id: str
+    request_id: str = field(repr=False)
     version: Version
-    purpose: str
-    recipient: str
-    input_refs: tuple[tuple[str, str], ...]  # (participant, opaque handle)
-    output_scope: str
+    purpose: str = field(repr=False)
+    recipient: str = field(repr=False)
+    input_refs: tuple[tuple[str, str], ...] = field(repr=False)  # (participant, opaque handle)
+    output_scope: str = field(repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.version, Version):
@@ -183,8 +183,8 @@ class RestrictedTask:
 class RestrictedReceipt:
     """The private adapter must authenticate the binding of task and output."""
 
-    task: RestrictedTask
-    output_ref: str
+    task: RestrictedTask = field(repr=False)
+    output_ref: str = field(repr=False)
     authenticated: bool
 
 

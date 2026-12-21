@@ -99,6 +99,25 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(self.search(query=View(())))
         self.assertFalse(self.search(query=View((replace(self.left, time="else"),))))
 
+    def test_top_20_does_not_enlarge_release(self):
+        records = [replace(self.source, handle=f"unit-{i:02d}") for i in range(24)]
+        policy = Policy(self.v, [replace(self.grant, handle=e.handle) for e in records])
+        scorer = Recorder()
+        result = self.graph(*records).retrieve(
+            self.q, "topic", self.who, policy, scorer, threshold=0., candidate_limit=20)
+        self.assertEqual(scorer.seen, 20)
+        self.assertEqual(len(result), 2)
+        for value in [True, 2.5, 0, -2]:
+            with self.assertRaises(ValueError):
+                self.search(candidate_limit=value)
+
+    def test_field_scope_rechecked_on_reuse(self):
+        fragment, = self.search()
+        self.assertNotIn("left", repr(fragment))
+        for expanded in [self.view, View((self.left,)), View(()), View((self.right,))]:
+            self.assertFalse(self.policy.allows(
+                self.who, self.v, replace(fragment, visible=expanded)))
+
     def test_combination_requires_one_exam_and_one_subject(self):
         a = replace(self.source, observations=self.q)
         b = replace(self.source, observations=View((self.right,)), handle="second")

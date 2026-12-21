@@ -7,7 +7,9 @@ module. All rates and differences use fractions. Multiply rates by 100 for
 percentages and changes by 100 for percentage points. Undefined proportions
 return `None`. Empty cohorts, invalid counts or unequal input lengths raise errors.
 
-## Exact diagnostic sets across sites
+## Legacy label-weighted exact matching
+
+Use [participant metrics](participant.md) to count each participant once in the current validation analysis. The following weighted summaries are retained for users of the earlier v52 format.
 
 For a participant with reference set Y, the denominator increases by |Y| and
 the numerator increases by |Y| only for an exact set match. A partially correct
